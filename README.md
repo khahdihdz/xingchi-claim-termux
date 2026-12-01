@@ -69,6 +69,7 @@ không có thì tự fallback sang grep — vẫn chạy được.
 4. Xóa tài khoản
 5. Xem lịch sử claim gần đây
 6. Bật / tắt tự động claim mỗi ngày
+7. Cập nhật lên bản mới (tự xóa bản cũ)
 e. Thoát
 ```
 
@@ -77,8 +78,22 @@ Dùng không mở menu (cho job tự động hoặc test nhanh):
 ```bash
 xingchi --claim-all   # claim tất cả, không mở menu
 xingchi --status      # chỉ xem trạng thái
+xingchi --update      # cập nhật lên bản mới nhất
 xingchi --version
 ```
+
+## Cập nhật (tự xóa bản cũ)
+
+- Chạy `xingchi --update` hoặc mục **7** trong menu.
+- Quy trình: tải `VERSION` trên GitHub (chống cache) → nếu đã là bản mới nhất
+  thì dừng; nếu có bản mới hơn thì tải `xingchi_claim.sh` về file tạm →
+  kiểm tra `bash -n` và đối chiếu `APP_VERSION` trong file với `VERSION` →
+  chỉ khi bản mới qua hết kiểm tra mới **xóa bản cũ** (`rm`) rồi thay bằng
+  bản mới (`mv`), sau đó chạy lại để hiện phiên bản mới.
+- Nếu mạng lỗi, file tải về lỗi cú pháp, hoặc phiên bản không khớp (cache cũ),
+  cập nhật hủy và **bản cũ còn nguyên** — không bao giờ xóa bản cũ trước khi
+  bản mới được kiểm tra xong. `install.sh` cũng kiểm tra `APP_VERSION` sau
+  khi cài và báo lỗi nếu bản cài không đúng phiên bản mong muốn.
 
 ## Tự động mỗi ngày (mục 6)
 
@@ -114,5 +129,8 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.1.0** (2026-12-02): tự cập nhật — mục 7 / `xingchi --update`, tải bản mới
+  về file tạm, kiểm tra `bash -n` + khớp `APP_VERSION` rồi mới xóa bản cũ và
+  thay bằng bản mới; `install.sh` xác minh phiên bản sau khi cài.
 - **v1.0.0** (2026-12-01): menu claim đa tài khoản, GET → POST → GET có xác nhận,
   xem trạng thái riêng, thêm/xóa tài khoản, lịch sử claim, job tự động mỗi ngày.

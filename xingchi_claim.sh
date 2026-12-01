@@ -7,8 +7,9 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.0.0"
+APP_VERSION="1.1.0"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
+REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
 CONFIG_DIR="$HOME/.config/xingchi"
 ACCOUNTS_FILE="${XINGCHI_ACCOUNTS_FILE:-$CONFIG_DIR/accounts.txt}"
@@ -246,16 +247,75 @@ show_menu() {
     echo "4. Xóa tài khoản"
     echo "5. Xem lịch sử claim gần đây"
     echo "6. Bật / tắt tự động claim mỗi ngày"
+    echo "7. Cập nhật lên bản mới (tự xóa bản cũ)"
     echo "e. Thoát"
-    printf 'Chọn [1-6, e]: '
+    printf 'Chọn [1-7, e]: '
+}
+
+# update_self — tự cập nhật: tải bản mới về file tạm, kiểm tra (bash -n +
+# APP_VERSION khớp VERSION trên remote) rồi MỚI xóa bản cũ và thay bằng bản
+# mới. Bản cũ không bao giờ bị xóa trước khi bản mới được kiểm tra xong,
+# và file tạm hỏng cũng không bao giờ đè lên bản đang chạy.
+update_self() {
+    local self_path remote_ver tmp_ver tmp_new got_ver cb
+    self_path="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+    cb="$(date +%s)"
+    # Dọn file tạm cũ của các lần cập nhật trước (KHÔNG dọn sau khi đã tải
+    # bản mới, vì file tạm mới cũng nằm trong các mẫu này).
+    rm -f "$CACHE_DIR"/ver.* "$CACHE_DIR"/new.* "$CACHE_DIR"/resp.* 2>/dev/null
+    tmp_ver="$(mktemp "$CACHE_DIR/ver.XXXXXX")" || { echo "[!] Không tạo được file tạm."; return 1; }
+    tmp_new="$(mktemp "$CACHE_DIR/new.XXXXXX")" || { rm -f "$tmp_ver"; echo "[!] Không tạo được file tạm."; return 1; }
+
+    echo "[i] Đang kiểm tra bản mới (hiện tại v$APP_VERSION)..."
+    if ! curl -fsSL -H 'Cache-Control: no-cache' "$REMOTE_BASE/VERSION?cb=$cb" -o "$tmp_ver" 2>/dev/null; then
+        echo "[!] Không tải được VERSION từ GitHub. Kiểm tra mạng rồi thử lại."
+        rm -f "$tmp_ver" "$tmp_new"; return 1
+    fi
+    remote_ver="$(tr -d ' \r\n' < "$tmp_ver")"
+    rm -f "$tmp_ver"
+    if [ -z "$remote_ver" ]; then
+        echo "[!] VERSION trên GitHub trống hoặc lỗi. Hủy cập nhật, bản cũ còn nguyên."
+        rm -f "$tmp_new"; return 1
+    fi
+    if [ "$remote_ver" = "$APP_VERSION" ]; then
+        echo "[✓] Đang là bản mới nhất (v$APP_VERSION), không cần cập nhật."
+        rm -f "$tmp_new"; return 0
+    fi
+    if [ "$(printf '%s\n%s\n' "$APP_VERSION" "$remote_ver" | sort -V | tail -n1)" != "$remote_ver" ]; then
+        echo "[!] Bản trên GitHub (v$remote_ver) cũ hơn bản hiện tại (v$APP_VERSION). Không hạ cấp."
+        rm -f "$tmp_new"; return 1
+    fi
+    echo "[i] Có bản mới v$remote_ver, đang tải..."
+    if ! curl -fsSL -H 'Cache-Control: no-cache' "$REMOTE_BASE/xingchi_claim.sh?cb=$cb" -o "$tmp_new" 2>/dev/null; then
+        echo "[!] Không tải được bản mới. Hủy cập nhật, bản cũ còn nguyên."
+        rm -f "$tmp_new"; return 1
+    fi
+    if ! bash -n "$tmp_new" 2>/dev/null; then
+        echo "[!] Bản mới tải về lỗi cú pháp, đã bỏ. Bản cũ còn nguyên."
+        rm -f "$tmp_new"; return 1
+    fi
+    got_ver="$(grep -m1 '^APP_VERSION=' "$tmp_new" | cut -d'"' -f2)"
+    if [ "$got_ver" != "$remote_ver" ]; then
+        echo "[!] Bản mới tải về ghi v${got_ver:-?} nhưng VERSION báo v$remote_ver (có thể cache cũ). Hủy cập nhật, bản cũ còn nguyên."
+        rm -f "$tmp_new"; return 1
+    fi
+    # Bản mới đã qua kiểm tra: giờ mới xóa bản cũ, rồi thay bằng bản mới.
+    rm -f "$self_path"
+    mv "$tmp_new" "$self_path"
+    chmod +x "$self_path"
+    hash -r 2>/dev/null || true
+    echo "[✓] Đã cập nhật v$APP_VERSION -> v$remote_ver, bản cũ đã xóa."
+    log "[system] updated $APP_VERSION -> $remote_ver"
+    exec bash "$self_path" --version
 }
 
 # --- Chế độ không mở menu (cho job tự động) ---
 case "${1:-}" in
     --claim-all) claim_all 0; exit $? ;;
     --status)    claim_all 1; exit $? ;;
+    --update)    update_self; exit $? ;;
     --version)   echo "xingchi v$APP_VERSION"; exit 0 ;;
-    --help)      echo "Dùng: xingchi [--claim-all | --status | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
+    --help)      echo "Dùng: xingchi [--claim-all | --status | --update | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
 esac
 
 while true; do
@@ -268,8 +328,9 @@ while true; do
         4) delete_account ;;
         5) echo "--- 20 lần claim gần nhất ---"; tail -n 20 "$HISTORY_FILE" 2>/dev/null || echo "(chưa có lịch sử)"; echo "--- log gần nhất ---"; tail -n 10 "$LOG_FILE" 2>/dev/null ;;
         6) toggle_daily_job ;;
+        7) update_self ;;
         e|E) echo "Tạm biệt!"; exit 0 ;;
-        *) echo "[!] Chọn 1-6 hoặc e." ;;
+        *) echo "[!] Chọn 1-7 hoặc e." ;;
     esac
     echo
     printf 'Nhấn Enter để quay lại menu... '
