@@ -7,7 +7,7 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.1.1"
+APP_VERSION="1.1.2"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
@@ -32,6 +32,8 @@ json_get() {
         printf '%s' "$json" | python3 -c "import sys,json
 try:
     d=json.load(sys.stdin); v=d.get('$key','')
+    if v=='' and isinstance(d.get('data'),dict):
+        v=d['data'].get('$key','')
     print('true' if v is True else 'false' if v is False else v)
 except Exception:
     print('')" 2>/dev/null
@@ -121,23 +123,35 @@ claim_one() {
         log "[$label] POST_ERROR http=$post_code"
         return 1
     fi
-    sleep 1
-    body="$(api_get "$token" 2>"$CACHE_DIR/code.tmp")"
-    code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
-    rm -f "$CACHE_DIR/code.tmp"
-    claimed="$(json_get "$body" "claimed_today")"
-    amount="$(json_get "$body" "amount")"
-    total_count="$(json_get "$body" "total_count")"
-    total_amount="$(json_get "$body" "total_amount")"
-    if [ "$code" = "200" ] && [ "$claimed" = "true" ]; then
-        printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s).\n' "$label" "${amount:-?}" "${total_count:-?}" "${total_amount:-?}"
-        log "[$label] CLAIMED amount=$amount total_count=$total_count total_amount=$total_amount"
-        printf '{"date":"%s","label":"%s","status":"CLAIMED","amount":"%s","total_count":"%s","total_amount":"%s"}\n' \
-            "$(date '+%Y-%m-%d')" "$label" "$amount" "$total_count" "$total_amount" >> "$HISTORY_FILE"
-        return 0
-    fi
-    printf '[?] %s: đã gửi POST (HTTP %s) nhưng GET lại chưa thấy claimed_today=true. Chạy lại mục 2 để kiểm tra.\n' "$label" "$post_code"
-    log "[$label] UNCONFIRMED post_http=$post_code"
+    # POST xong thì GET lại để xác nhận. Server đôi khi cần vài giây mới cập
+    # nhật trạng thái, và 409 thường nghĩa là "hôm nay đã nhận rồi" nên thử
+    # lại tối đa 2 lần trước khi kết luận là chưa xác nhận được.
+    local attempt
+    for attempt in 1 2; do
+        sleep 3
+        body="$(api_get "$token" 2>"$CACHE_DIR/code.tmp")"
+        code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
+        rm -f "$CACHE_DIR/code.tmp"
+        claimed="$(json_get "$body" "claimed_today")"
+        amount="$(json_get "$body" "amount")"
+        total_count="$(json_get "$body" "total_count")"
+        total_amount="$(json_get "$body" "total_amount")"
+        if [ "$code" = "200" ] && [ "$claimed" = "true" ]; then
+            printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s).\n' "$label" "${amount:-?}" "${total_count:-?}" "${total_amount:-?}"
+            log "[$label] CLAIMED amount=$amount total_count=$total_count total_amount=$total_amount"
+            printf '{"date":"%s","label":"%s","status":"CLAIMED","amount":"%s","total_count":"%s","total_amount":"%s"}\n' \
+                "$(date '+%Y-%m-%d')" "$label" "$amount" "$total_count" "$total_amount" >> "$HISTORY_FILE"
+            return 0
+        fi
+    done
+    # Vẫn chưa xác nhận được: lưu nguyên văn JSON server trả về (không chứa
+    # token) để gửi cho Muse xem server thật sự nói gì.
+    printf '%s' "$body" > "$CACHE_DIR/last_response.json"
+    printf '[?] %s: đã gửi POST (HTTP %s) nhưng GET lại 2 lần vẫn chưa thấy claimed_today=true.\n' "$label" "$post_code"
+    printf '    Server trả về: enabled=%s claimed_today=%s amount=%s message=%s\n' \
+        "$(json_get "$body" "enabled")" "$claimed" "${amount:-?}" "$(json_get "$body" "message")"
+    printf '    Đã lưu nguyên văn JSON vào %s — chạy "xingchi --debug-status" rồi gửi kết quả cho Muse để xem.\n' "$CACHE_DIR/last_response.json"
+    log "[$label] UNCONFIRMED post_http=$post_code get_http=$code claimed=$claimed"
     return 1
 }
 
@@ -158,6 +172,29 @@ $(list_accounts)
 EOF
     echo "--- Xong $n tài khoản. Log: $LOG_FILE"
     return "$rc"
+}
+
+# debug_status — in nguyên văn JSON trạng thái của từng tài khoản (không chứa
+# token, chỉ có trạng thái check-in) để gửi cho Muse xem server thật sự trả gì.
+debug_status() {
+    local line label token body code
+    if [ -z "$(list_accounts)" ]; then
+        echo "[!] Chưa có tài khoản nào. Chọn mục 3 để thêm token trước."
+        return 1
+    fi
+    while IFS='|' read -r label token _rest; do
+        [ -z "$token" ] && continue
+        body="$(api_get "$token" 2>"$CACHE_DIR/code.tmp")"
+        code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
+        rm -f "$CACHE_DIR/code.tmp"
+        printf '=== %s (HTTP %s) ===\n%s\n' "$label" "$code" "$body"
+        printf 'parsed: enabled=%s claimed_today=%s amount=%s total_count=%s total_amount=%s next_claim_at=%s\n' \
+            "$(json_get "$body" "enabled")" "$(json_get "$body" "claimed_today")" \
+            "$(json_get "$body" "amount")" "$(json_get "$body" "total_count")" \
+            "$(json_get "$body" "total_amount")" "$(json_get "$body" "next_claim_at")"
+    done <<EOF
+$(list_accounts)
+EOF
 }
 
 add_account() {
@@ -314,8 +351,9 @@ case "${1:-}" in
     --claim-all) claim_all 0; exit $? ;;
     --status)    claim_all 1; exit $? ;;
     --update)    update_self; exit $? ;;
+    --debug-status) debug_status; exit $? ;;
     --version)   echo "xingchi v$APP_VERSION"; exit 0 ;;
-    --help)      echo "Dùng: xingchi [--claim-all | --status | --update | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
+    --help)      echo "Dùng: xingchi [--claim-all | --status | --update | --debug-status | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
 esac
 
 while true; do

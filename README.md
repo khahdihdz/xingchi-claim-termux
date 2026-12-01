@@ -92,6 +92,7 @@ Dùng không mở menu (cho job tự động hoặc test nhanh):
 xingchi --claim-all   # claim tất cả, không mở menu
 xingchi --status      # chỉ xem trạng thái
 xingchi --update      # cập nhật lên bản mới nhất
+xingchi --debug-status  # in nguyên văn JSON trạng thái (không chứa token) để gửi cho Muse xem
 xingchi --version
 ```
 
@@ -132,7 +133,8 @@ xingchi --version
 | `token hết hạn hoặc sai (HTTP 401)` | Panel JWT hết hạn — đăng nhập lại web, lấy token mới, mục 3 cập nhật |
 | `check-in đang tắt (enabled=false)` | Server tắt tính năng — trạm có thể đã dừng, thử lại hôm sau |
 | `không kết nối được` | Mạng/timeout — kiểm tra mạng rồi chạy lại |
-| `UNCONFIRMED` | Đã POST nhưng GET lại chưa thấy đã nhận — chạy mục 2 kiểm tra lại |
+| `UNCONFIRMED` | Đã POST nhưng GET lại chưa thấy đã nhận — chạy mục 2 kiểm tra lại; nếu vẫn vậy, chạy `xingchi --debug-status` rồi gửi kết quả cho Muse xem server trả gì |
+| `POST 409` | Server báo xung đột — thường là hôm nay đã nhận rồi; script tự GET lại 2 lần để xác nhận, nếu GET vẫn nói chưa nhận thì xem `xingchi --debug-status` |
 
 ## Nguồn tham khảo
 
@@ -142,6 +144,11 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.1.2** (2026-12-02): xử lý POST 409 — GET lại 2 lần cách nhau 3 giây để
+  xác nhận, đọc cả trường lồng trong `data` (bản JSON lồng nhau vẫn nhận
+  đúng), lưu nguyên văn JSON vào `~/.cache/xingchi/last_response.json` khi
+  chưa xác nhận được, thêm `xingchi --debug-status` để in JSON trạng thái
+  (không chứa token) gửi cho Muse xem.
 - **v1.1.1** (2026-12-02): sửa tên key token trong tài liệu — key đúng trên bản
   web hiện tại là `auth_token` (kiểm chứng từ file JS của trang), không phải
   `token` như tài liệu bên thứ ba ghi; thêm cách lấy token trên điện thoại
