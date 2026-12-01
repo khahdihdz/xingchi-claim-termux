@@ -29,22 +29,35 @@ trước/sau để chắc chắn credit đã cộng.
 ## Lấy token ở đâu (quan trọng nhất)
 
 Token cần dùng là **panel JWT** — token trình duyệt web lưu trong localStorage
-key `token` sau khi Blake đăng nhập tại https://xingchiapi.com.
+key `auth_token` sau khi Blake đăng nhập tại https://xingchiapi.com.
 **Không phải** API key (`sk-...`) dùng cho `/v1/models` trong bot Telegram,
 cái đó không claim được.
 
-Cách lấy (trên máy tính, 1 lần cho mỗi tài khoản):
+**Cách lấy — trên máy tính (khuyên dùng):**
 
 1. Mở https://xingchiapi.com/login trên trình duyệt máy tính, đăng nhập
    (email + mật khẩu, hoặc "Continue with Linux.do").
 2. Bấm F12 → tab **Application** (Chrome/Edge) → **Local Storage** →
-   chọn `https://xingchiapi.com` → tìm key `token`, copy giá trị
+   chọn `https://xingchiapi.com` → tìm key `auth_token`, copy giá trị
    (bắt đầu bằng `eyJ...`).
 3. Trên điện thoại, mở Termux, chạy `xingchi`, chọn mục **3**, dán token vào
    (nhập ẩn, không hiện trên màn hình). Token chỉ lưu trên máy tại
    `~/.config/xingchi/accounts.txt` (quyền 600), script không bao giờ in token
    ra màn hình hay log.
 4. Không dán token vào chat, không gửi token cho ai.
+
+**Cách lấy — trên điện thoại (Chrome, không cần máy tính):**
+
+1. Đăng nhập sẵn tại https://xingchiapi.com trên Chrome điện thoại.
+2. Tạo 1 bookmark mới, đặt địa chỉ (URL) của bookmark là:
+   `javascript:prompt('auth_token',localStorage.getItem('auth_token'))`
+3. Mở lại trang xingchiapi.com (đã đăng nhập), bấm vào bookmark vừa tạo —
+   hộp thoại hiện ra chứa token, copy nó.
+4. Dán vào Termux như cách trên (mục 3 của menu `xingchi`).
+
+Lưu ý: token có hạn sử dụng (trang lưu cả `token_expires_at`, có cơ chế
+refresh). Nếu script báo `token hết hạn hoặc sai (HTTP 401)` thì đăng nhập
+lại web và lấy token mới theo 1 trong 2 cách trên, rồi cập nhật ở mục 3.
 
 ## Cài đặt trên Termux
 
@@ -129,6 +142,10 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.1.1** (2026-12-02): sửa tên key token trong tài liệu — key đúng trên bản
+  web hiện tại là `auth_token` (kiểm chứng từ file JS của trang), không phải
+  `token` như tài liệu bên thứ ba ghi; thêm cách lấy token trên điện thoại
+  bằng bookmarklet.
 - **v1.1.0** (2026-12-02): tự cập nhật — mục 7 / `xingchi --update`, tải bản mới
   về file tạm, kiểm tra `bash -n` + khớp `APP_VERSION` rồi mới xóa bản cũ và
   thay bằng bản mới; `install.sh` xác minh phiên bản sau khi cài.

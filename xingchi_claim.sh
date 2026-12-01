@@ -3,11 +3,11 @@
 # API: GET/POST https://api.xingchiapi.com/api/v1/user/checkin
 # Flow (theo README L0NE-6/Xingchi-Daily): GET trạng thái -> POST (không body)
 # -> GET lại, chỉ tính CLAIMED khi claimed_today=true sau POST.
-# Token dùng ở đây là panel JWT trong localStorage key "token" sau khi đăng nhập
+# Token dùng ở đây là panel JWT trong localStorage key "auth_token" sau khi đăng nhập
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.1.0"
+APP_VERSION="1.1.1"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
