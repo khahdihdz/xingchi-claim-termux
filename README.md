@@ -1,0 +1,118 @@
+# Xingchi Daily Claim — Menu Termux tự động claim credit xingchiapi.com
+
+Menu Termux claim credit check-in hằng ngày của Xingchi API (星驰API公益站).
+Chạy 1 lệnh `xingchi` là claim cho tất cả tài khoản đã lưu, có kiểm tra trạng thái
+trước/sau để chắc chắn credit đã cộng.
+
+## Cách claim hoạt động (đã xác minh)
+
+- Endpoint: `GET /api/v1/user/checkin` rồi `POST /api/v1/user/checkin` (không body),
+  rồi `GET` lại lần nữa. Chỉ tính là CLAIMED khi sau POST, `claimed_today=true`.
+- Xác thực: header `Authorization: Bearer <panel JWT>`.
+- Đã kiểm chứng ngày 01/12/2026: `GET` không token trả đúng
+  `{"code":"UNAUTHORIZED","message":"Authorization header is required"}` (HTTP 401),
+  chứng tỏ endpoint có thật. Các trường trả về: `enabled`, `claimed_today`,
+  `amount`, `total_count`, `total_amount`, `next_claim_at`.
+- Trạng thái xử lý: đã nhận rồi → ALREADY; `enabled=false` → INACTIVE;
+  token hết hạn (401/403) → báo đổi token; POST xong mà GET lại chưa thấy
+  `claimed_today=true` → UNCONFIRMED, chạy lại để kiểm tra.
+
+## ⚠️ Lưu ý quan trọng trước khi dùng
+
+- Trang tổng hợp BaiPiao đánh giá trạm này có thể đã chết: 27 phiếu "còn dùng được"
+  so với 59 phiếu "không còn hiệu lực" (31%). Script không đảm bảo claim được —
+  nó gọi đúng API và báo đúng kết quả server trả về, nên Blake sẽ biết ngay
+  trạm còn sống hay không từ lần chạy đầu tiên.
+- Số tiền thưởng mỗi ngày không có con số chính thức công bố; ví dụ trong tài liệu
+  bên thứ ba là `amount: "1"`.
+
+## Lấy token ở đâu (quan trọng nhất)
+
+Token cần dùng là **panel JWT** — token trình duyệt web lưu trong localStorage
+key `token` sau khi Blake đăng nhập tại https://xingchiapi.com.
+**Không phải** API key (`sk-...`) dùng cho `/v1/models` trong bot Telegram,
+cái đó không claim được.
+
+Cách lấy (trên máy tính, 1 lần cho mỗi tài khoản):
+
+1. Mở https://xingchiapi.com/login trên trình duyệt máy tính, đăng nhập
+   (email + mật khẩu, hoặc "Continue with Linux.do").
+2. Bấm F12 → tab **Application** (Chrome/Edge) → **Local Storage** →
+   chọn `https://xingchiapi.com` → tìm key `token`, copy giá trị
+   (bắt đầu bằng `eyJ...`).
+3. Trên điện thoại, mở Termux, chạy `xingchi`, chọn mục **3**, dán token vào
+   (nhập ẩn, không hiện trên màn hình). Token chỉ lưu trên máy tại
+   `~/.config/xingchi/accounts.txt` (quyền 600), script không bao giờ in token
+   ra màn hình hay log.
+4. Không dán token vào chat, không gửi token cho ai.
+
+## Cài đặt trên Termux
+
+```bash
+# Cách 1: tải 2 file về rồi cài (file đính kèm trong chat)
+bash install.sh
+# Cách 2: cài trực tiếp từ file xingchi_claim.sh đã tải về
+cp xingchi_claim.sh ~/.local/bin/xingchi && chmod +x ~/.local/bin/xingchi
+hash -r
+xingchi
+```
+
+Yêu cầu: `curl` (thường có sẵn trên Termux). JSON parse dùng `python3` nếu có,
+không có thì tự fallback sang grep — vẫn chạy được.
+
+## Menu
+
+```
+1. Claim ngay (tất cả tài khoản)
+2. Chỉ xem trạng thái (không claim)
+3. Thêm / cập nhật tài khoản (token)
+4. Xóa tài khoản
+5. Xem lịch sử claim gần đây
+6. Bật / tắt tự động claim mỗi ngày
+e. Thoát
+```
+
+Dùng không mở menu (cho job tự động hoặc test nhanh):
+
+```bash
+xingchi --claim-all   # claim tất cả, không mở menu
+xingchi --status      # chỉ xem trạng thái
+xingchi --version
+```
+
+## Tự động mỗi ngày (mục 6)
+
+- Cần app **Termux:API** (cài từ F-Droid). Bật mục 6 sẽ đăng ký job
+  `termux-job-scheduler` chạy 1 lần/ngày (86.400.000 ms), chạy
+  `~/.local/bin/xingchi-daily` → `xingchi --claim-all`, log ở
+  `~/.cache/xingchi/daily.log`.
+- Android có thể dời giờ chạy khi tiết kiệm pin (Doze), nên giờ claim không
+  chính xác từng phút — claim hằng ngày vẫn đủ vì check-in tính theo ngày.
+- Không có Termux:API thì chạy tay mỗi ngày: `xingchi --claim-all`.
+
+## File & log trên máy
+
+- Lệnh: `~/.local/bin/xingchi`
+- Tài khoản: `~/.config/xingchi/accounts.txt` — mỗi dòng `tên|token`, quyền 600
+- Lịch sử claim: `~/.cache/xingchi/history.jsonl` (không chứa token)
+- Log: `~/.cache/xingchi/claim.log`, log job ngày: `~/.cache/xingchi/daily.log`
+
+## Xử lý lỗi thường gặp
+
+| Báo gì | Nghĩa là gì |
+|---|---|
+| `token hết hạn hoặc sai (HTTP 401)` | Panel JWT hết hạn — đăng nhập lại web, lấy token mới, mục 3 cập nhật |
+| `check-in đang tắt (enabled=false)` | Server tắt tính năng — trạm có thể đã dừng, thử lại hôm sau |
+| `không kết nối được` | Mạng/timeout — kiểm tra mạng rồi chạy lại |
+| `UNCONFIRMED` | Đã POST nhưng GET lại chưa thấy đã nhận — chạy mục 2 kiểm tra lại |
+
+## Nguồn tham khảo
+
+- Quy trình GET → POST → GET và các trường trạng thái: README của
+  https://github.com/L0NE-6/Xingchi-Daily (v1.0.0, 2026-11-24).
+- Trang chủ: https://xingchiapi.com/home · Đăng nhập: https://xingchiapi.com/login
+
+## Phiên bản
+
+- **v1.0.0** (2026-12-01): menu claim đa tài khoản, GET → POST → GET có xác nhận,
+  xem trạng thái riêng, thêm/xóa tài khoản, lịch sử claim, job tự động mỗi ngày.
