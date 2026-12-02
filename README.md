@@ -100,13 +100,22 @@ xingchi --version
 
 ## Xem số dư credit hiện có (mục 8)
 
-- **Số dư hiện ngay ở đầu menu**, dưới dòng tiêu đề, mỗi lần mở menu:
-  `Số dư: khanhsak3r: 1250.50`. Có nhiều tài khoản thì hiện nối tiếp nhau,
-  cách nhau bằng `|`. Số dư được lưu cache 5 phút — trong 5 phút thì menu
-  hiện ngay không cần gọi mạng; quá 5 phút thì tự làm mới (timeout 8 giây
-  mỗi tài khoản, mạng chậm cũng không bắt chờ lâu); lấy lỗi thì vẫn hiện số
-  dư cũ trong cache thay vì trống. Claim xong (mục 1) số dư cũng tự làm mới
-  để lần mở menu sau hiện số mới.
+- **Số dư hiện ngay ở đầu menu**, to và rõ ràng trong một khung viền riêng,
+  dưới dòng tiêu đề, mỗi lần mở menu:
+  ```
+  ╔═══════════════════════╗
+  ║ SỐ DƯ                 ║
+  ║ khanhsak3r: 1.250,50   ║
+  ╚═══════════════════════╝
+  ```
+  Chữ "SỐ DƯ" tô đậm màu vàng, con số tô đậm màu xanh lá, số định dạng kiểu
+  Việt Nam (dấu chấm ngăn nghìn, dấu phẩy thập phân: `1.250,50` thay vì
+  `1250.50`). Có nhiều tài khoản thì mỗi tài khoản một dòng trong khung.
+  Mục **8** cũng in lại khung này ở cuối. Số dư được lưu cache 5 phút —
+  trong 5 phút thì menu hiện ngay không cần gọi mạng; quá 5 phút thì tự làm
+  mới (timeout 8 giây mỗi tài khoản, mạng chậm cũng không bắt chờ lâu); lấy
+  lỗi thì vẫn hiện số dư cũ trong cache thay vì trống. Claim xong (mục 1)
+  số dư cũng tự làm mới để lần mở menu sau hiện số mới.
 - Chạy mục **8** hoặc `xingchi --balance` để xem chi tiết: script gọi
   `GET /api/v1/auth/me` bằng cùng panel token (endpoint này trang web dùng
   để lấy thông tin tài khoản — đã kiểm chứng tồn tại: gọi không token trả
@@ -167,6 +176,9 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.2.2** (2026-12-02): số dư to, rõ ràng, dễ đọc — khung viền riêng ở đầu
+  menu và cuối mục 8, "SỐ DƯ" đậm vàng, con số đậm xanh lá, định dạng số
+  kiểu Việt Nam (`1.250,50`).
 - **v1.2.1** (2026-12-02): số dư hiện ngay ở đầu menu — cache 5 phút, tự làm
   mới khi hết hạn (timeout 8s), lấy lỗi vẫn hiện số cũ, claim xong tự làm
   mới số dư.

@@ -7,7 +7,7 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.2.1"
+APP_VERSION="1.2.2"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
@@ -19,6 +19,13 @@ LOG_FILE="$CACHE_DIR/claim.log"
 HISTORY_FILE="$CACHE_DIR/history.jsonl"
 BALANCE_CACHE="$CACHE_DIR/balance_cache.txt"
 BALANCE_CACHE_MAX_AGE=300
+# Màu cho khung số dư (chỉ khi in ra terminal thật; ghi log/pipe thì không màu).
+if [ -t 1 ]; then
+    C_BOLD='\033[1m'; C_GREEN='\033[1;32m'; C_YELLOW='\033[1;33m'
+    C_CYAN='\033[36m'; C_RESET='\033[0m'
+else
+    C_BOLD=''; C_GREEN=''; C_YELLOW=''; C_CYAN=''; C_RESET=''
+fi
 JOB_ID=1001
 DAILY_WRAPPER="$HOME/.local/bin/xingchi-daily"
 
@@ -101,7 +108,7 @@ claim_one() {
     total_amount="$(json_get "$body" "total_amount")"
     next_claim_at="$(json_get "$body" "next_claim_at")"
     balance="$(json_get "$body" "balance")"
-    bal_suffix=""; [ -n "$balance" ] && bal_suffix=" | số dư: $balance"
+    bal_suffix=""; [ -n "$balance" ] && bal_suffix=" | số dư: $(format_number "$balance")"
 
     if [ "$enabled" = "false" ]; then
         printf '[i] %s: check-in đang tắt phía server (enabled=false). Trạm có thể đã dừng hoạt động.\n' "$label"
@@ -109,12 +116,12 @@ claim_one() {
         return 0
     fi
     if [ "$claimed" = "true" ]; then
-        printf '[✓] %s: hôm nay đã nhận rồi (ALREADY). Tổng: %s lần / %s%s.\n' "$label" "${total_count:-?}" "${total_amount:-?}" "$bal_suffix"
+        printf '[✓] %s: hôm nay đã nhận rồi (ALREADY). Tổng: %s lần / %s%s.\n' "$label" "${total_count:-?}" "$(fmt_or_q "$total_amount")" "$bal_suffix"
         log "[$label] ALREADY total_count=$total_count total_amount=$total_amount"
         return 0
     fi
     if [ "$query_only" = "1" ]; then
-        printf '[i] %s: hôm nay chưa nhận. Phần thưởng dự kiến: %s (lần nhận tới: %s)%s.\n' "$label" "${amount:-?}" "${next_claim_at:-?}" "$bal_suffix"
+        printf '[i] %s: hôm nay chưa nhận. Phần thưởng dự kiến: %s (lần nhận tới: %s)%s.\n' "$label" "$(fmt_or_q "$amount")" "${next_claim_at:-?}" "$bal_suffix"
         return 0
     fi
 
@@ -144,7 +151,7 @@ claim_one() {
         balance="$(json_get "$body" "balance")"
         bal_suffix=""; [ -n "$balance" ] && bal_suffix=" | số dư: $balance"
         if [ "$code" = "200" ] && [ "$claimed" = "true" ]; then
-            printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s%s).\n' "$label" "${amount:-?}" "${total_count:-?}" "${total_amount:-?}" "$bal_suffix"
+            printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s%s).\n' "$label" "$(fmt_or_q "$amount")" "${total_count:-?}" "$(fmt_or_q "$total_amount")" "$bal_suffix"
             log "[$label] CLAIMED amount=$amount total_count=$total_count total_amount=$total_amount"
             printf '{"date":"%s","label":"%s","status":"CLAIMED","amount":"%s","total_count":"%s","total_amount":"%s"}\n' \
                 "$(date '+%Y-%m-%d')" "$label" "$amount" "$total_count" "$total_amount" >> "$HISTORY_FILE"
@@ -236,11 +243,35 @@ EOF
     mv "$tmp_cache" "$BALANCE_CACHE"
 }
 
-# balance_header_line — dòng số dư hiện ở đầu menu. Cache còn mới
-# (dưới 5 phút) thì dùng luôn, không gọi mạng; cache cũ hoặc chưa có thì
-# làm mới trước. Không có tài khoản hoặc lấy lỗi thì trả chuỗi trống.
-balance_header_line() {
-    local mtime now age line label balance out=""
+# format_number <số> — định dạng kiểu Việt Nam cho dễ đọc:
+# 1250.50 -> 1.250,50 ; 999 -> 999 ; 1250500.75 -> 1.250.500,75
+format_number() {
+    local num="$1" sign="" int dec out=""
+    case "$num" in
+        -*) sign="-"; num="${num#-}" ;;
+    esac
+    case "$num" in
+        *.*) int="${num%%.*}"; dec="${num#*.}" ;;
+        *)   int="$num"; dec="" ;;
+    esac
+    while [ ${#int} -gt 3 ]; do
+        out=".${int: -3}$out"
+        int="${int:0:${#int}-3}"
+    done
+    out="$int$out"
+    if [ -n "$dec" ]; then printf '%s%s,%s' "$sign" "$out" "$dec";
+    else printf '%s%s' "$sign" "$out"; fi
+}
+
+# fmt_or_q <số> — format_number, nhưng trống thì in "?" thay vì 0.
+fmt_or_q() {
+    if [ -n "$1" ]; then format_number "$1"; else printf '?'; fi
+}
+
+# ensure_balance_cache — cache còn mới (dưới 5 phút) thì dùng luôn, không
+# gọi mạng; cache cũ hoặc chưa có thì làm mới trước.
+ensure_balance_cache() {
+    local mtime now age
     if [ -f "$BALANCE_CACHE" ]; then
         mtime="$(stat -c %Y "$BALANCE_CACHE" 2>/dev/null || echo 0)"
         now="$(date +%s)"
@@ -249,12 +280,51 @@ balance_header_line() {
     else
         refresh_balance_cache
     fi
+}
+
+# balance_header_line — dòng số dư dạng ngắn "tên: số | tên: số" (giữ lại
+# cho chỗ cần một dòng). Không có tài khoản hoặc lấy lỗi thì trả chuỗi trống.
+balance_header_line() {
+    local line label balance out=""
+    ensure_balance_cache
     while IFS='|' read -r label balance _rest; do
         [ -z "$balance" ] && continue
         [ -n "$out" ] && out="$out | "
-        out="$out$label: $balance"
+        out="$out$label: $(format_number "$balance")"
     done < "$BALANCE_CACHE" 2>/dev/null
     printf '%s' "$out"
+}
+
+# print_big_balance — in số dư to, rõ ràng trong khung viền, số tô đậm màu
+# xanh lá, định dạng kiểu Việt Nam. Dùng ở đầu menu và cuối mục 8.
+# Trả 1 khi không có số dư nào để hiện.
+print_big_balance() {
+    local label balance _rest line width border pad i
+    local -a rows=()
+    ensure_balance_cache
+    [ -f "$BALANCE_CACHE" ] || return 1
+    while IFS='|' read -r label balance _rest; do
+        [ -z "$balance" ] && continue
+        rows+=("$label: $(format_number "$balance")")
+    done < "$BALANCE_CACHE" 2>/dev/null
+    [ ${#rows[@]} -eq 0 ] && return 1
+    # Chiều rộng khung = dòng dài nhất (tối thiểu bằng chữ "SỐ DƯ").
+    width=5
+    for line in "${rows[@]}"; do
+        [ ${#line} -gt $width ] && width=${#line}
+    done
+    border="$(printf '%*s' $((width + 2)) '' | tr ' ' '═')"
+    printf '%s╔%s╗%s\n' "$C_CYAN" "$border" "$C_RESET"
+    pad=$((width - 5))
+    printf '%s║ %s%sSỐ DƯ%s%*s %s║%s\n' "$C_CYAN" "$C_RESET" "$C_BOLD$C_YELLOW" "$C_RESET" "$pad" '' "$C_CYAN" "$C_RESET"
+    for line in "${rows[@]}"; do
+        label="${line%%: *}"
+        balance="${line#*: }"
+        pad=$((width - ${#line}))
+        printf '%s║ %s%s: %s%s%s%*s %s║%s\n' "$C_CYAN" "$C_RESET" "$label" "$C_BOLD$C_GREEN" "$balance" "$C_RESET" "$pad" '' "$C_CYAN" "$C_RESET"
+    done
+    printf '%s╚%s╝%s\n' "$C_CYAN" "$border" "$C_RESET"
+    return 0
 }
 
 # show_balance — xem số dư credit hiện có của từng tài khoản.
@@ -290,9 +360,9 @@ show_balance() {
         quota="$(json_get "$body" "quota")"
         used="$(json_get "$body" "used_quota")"
         if [ -n "$balance" ]; then
-            printf '[✓] %s%s: số dư hiện có: %s' "$label" "$([ -n "$username" ] && printf ' (%s)' "$username")" "$balance"
-            [ -n "$quota" ] && printf ' | hạn mức: %s' "$quota"
-            [ -n "$used" ] && printf ' | đã dùng: %s' "$used"
+            printf '[✓] %s%s: số dư hiện có: %s' "$label" "$([ -n "$username" ] && printf ' (%s)' "$username")" "$(format_number "$balance")"
+            [ -n "$quota" ] && printf ' | hạn mức: %s' "$(format_number "$quota")"
+            [ -n "$used" ] && printf ' | đã dùng: %s' "$(format_number "$used")"
             printf '\n'
             log "[$label] BALANCE balance=$balance quota=$quota used=$used"
             [ -n "$tmp_cache" ] && printf '%s|%s|%s\n' "$label" "$balance" "$now" >> "$tmp_cache"
@@ -309,6 +379,8 @@ EOF
         [ -s "$tmp_cache" ] && mv "$tmp_cache" "$BALANCE_CACHE"
         rm -f "$tmp_cache"
     fi
+    # Hiện lại số dư to, rõ ràng ở cuối mục xem số dư.
+    print_big_balance
 }
 
 # debug_status — in nguyên văn JSON trạng thái của từng tài khoản (không chứa
@@ -423,11 +495,7 @@ show_menu() {
     clear
     echo "===== Xingchi Daily Claim v$APP_VERSION ====="
     echo "API: api.xingchiapi.com  |  Tài khoản: $(list_accounts | wc -l)  |  Job ngày: $([ -f "$CONFIG_DIR/daily_job_on" ] && echo BẬT || echo TẮT)"
-    local bal
-    bal="$(balance_header_line)"
-    if [ -n "$bal" ]; then
-        echo "Số dư: $bal"
-    else
+    if ! print_big_balance; then
         echo "Số dư: (chưa lấy được — chọn mục 8 để xem)"
     fi
     echo "1. Claim ngay (tất cả tài khoản)"
