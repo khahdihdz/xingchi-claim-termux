@@ -83,6 +83,7 @@ không có thì tự fallback sang grep — vẫn chạy được.
 5. Xem lịch sử claim gần đây
 6. Bật / tắt tự động claim mỗi ngày
 7. Cập nhật lên bản mới (tự xóa bản cũ)
+8. Xem số dư credit hiện có
 e. Thoát
 ```
 
@@ -92,9 +93,24 @@ Dùng không mở menu (cho job tự động hoặc test nhanh):
 xingchi --claim-all   # claim tất cả, không mở menu
 xingchi --status      # chỉ xem trạng thái
 xingchi --update      # cập nhật lên bản mới nhất
+xingchi --balance     # xem số dư credit hiện có
 xingchi --debug-status  # in nguyên văn JSON trạng thái (không chứa token) để gửi cho Muse xem
 xingchi --version
 ```
+
+## Xem số dư credit hiện có (mục 8)
+
+- Chạy mục **8** hoặc `xingchi --balance`: script gọi `GET /api/v1/auth/me`
+  bằng cùng panel token (endpoint này trang web dùng để lấy thông tin tài
+  khoản — đã kiểm chứng tồn tại: gọi không token trả HTTP 401
+  `Authorization header is required`), rồi in số dư (`balance`) kèm hạn mức
+  (`quota`) và đã dùng (`used_quota`) nếu server trả.
+- Ngoài ra, mục **1** (claim) và mục **2** (xem trạng thái) cũng hiện số dư
+  kèm theo nếu server trả trường `balance` trong kết quả check-in.
+- Nếu server không trả trường `balance` (tên trường thực tế chưa xác minh
+  được vì chưa có token thật để xem JSON `/auth/me`), script in nguyên văn
+  JSON nhận được để Blake gửi cho Muse xem tên trường thật. `xingchi
+  --debug-status` cũng in cả JSON `/auth/me` để chẩn đoán.
 
 ## Cập nhật (tự xóa bản cũ)
 
@@ -144,6 +160,10 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.2.0** (2026-12-02): xem số dư credit — mục 8 / `xingchi --balance`
+  (GET `/api/v1/auth/me`, endpoint đã kiểm chứng tồn tại), mục 1/2 cũng hiện
+  số dư nếu server trả trong kết quả check-in, `--debug-status` in thêm JSON
+  `/auth/me`. Tên trường số dư thật (`balance`) chưa xác minh bằng token thật.
 - **v1.1.2** (2026-12-02): xử lý POST 409 — GET lại 2 lần cách nhau 3 giây để
   xác nhận, đọc cả trường lồng trong `data` (bản JSON lồng nhau vẫn nhận
   đúng), lưu nguyên văn JSON vào `~/.cache/xingchi/last_response.json` khi

@@ -7,10 +7,11 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.1.2"
+APP_VERSION="1.2.0"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
+ME_URL="$API_BASE/api/v1/auth/me"
 CONFIG_DIR="$HOME/.config/xingchi"
 ACCOUNTS_FILE="${XINGCHI_ACCOUNTS_FILE:-$CONFIG_DIR/accounts.txt}"
 CACHE_DIR="$HOME/.cache/xingchi"
@@ -97,6 +98,8 @@ claim_one() {
     total_count="$(json_get "$body" "total_count")"
     total_amount="$(json_get "$body" "total_amount")"
     next_claim_at="$(json_get "$body" "next_claim_at")"
+    balance="$(json_get "$body" "balance")"
+    bal_suffix=""; [ -n "$balance" ] && bal_suffix=" | số dư: $balance"
 
     if [ "$enabled" = "false" ]; then
         printf '[i] %s: check-in đang tắt phía server (enabled=false). Trạm có thể đã dừng hoạt động.\n' "$label"
@@ -104,12 +107,12 @@ claim_one() {
         return 0
     fi
     if [ "$claimed" = "true" ]; then
-        printf '[✓] %s: hôm nay đã nhận rồi (ALREADY). Tổng: %s lần / %s.\n' "$label" "${total_count:-?}" "${total_amount:-?}"
+        printf '[✓] %s: hôm nay đã nhận rồi (ALREADY). Tổng: %s lần / %s%s.\n' "$label" "${total_count:-?}" "${total_amount:-?}" "$bal_suffix"
         log "[$label] ALREADY total_count=$total_count total_amount=$total_amount"
         return 0
     fi
     if [ "$query_only" = "1" ]; then
-        printf '[i] %s: hôm nay chưa nhận. Phần thưởng dự kiến: %s (lần nhận tới: %s).\n' "$label" "${amount:-?}" "${next_claim_at:-?}"
+        printf '[i] %s: hôm nay chưa nhận. Phần thưởng dự kiến: %s (lần nhận tới: %s)%s.\n' "$label" "${amount:-?}" "${next_claim_at:-?}" "$bal_suffix"
         return 0
     fi
 
@@ -136,8 +139,10 @@ claim_one() {
         amount="$(json_get "$body" "amount")"
         total_count="$(json_get "$body" "total_count")"
         total_amount="$(json_get "$body" "total_amount")"
+        balance="$(json_get "$body" "balance")"
+        bal_suffix=""; [ -n "$balance" ] && bal_suffix=" | số dư: $balance"
         if [ "$code" = "200" ] && [ "$claimed" = "true" ]; then
-            printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s).\n' "$label" "${amount:-?}" "${total_count:-?}" "${total_amount:-?}"
+            printf '[✓] %s: đã nhận xong! +%s (tổng: %s lần / %s%s).\n' "$label" "${amount:-?}" "${total_count:-?}" "${total_amount:-?}" "$bal_suffix"
             log "[$label] CLAIMED amount=$amount total_count=$total_count total_amount=$total_amount"
             printf '{"date":"%s","label":"%s","status":"CLAIMED","amount":"%s","total_count":"%s","total_amount":"%s"}\n' \
                 "$(date '+%Y-%m-%d')" "$label" "$amount" "$total_count" "$total_amount" >> "$HISTORY_FILE"
@@ -174,6 +179,65 @@ EOF
     return "$rc"
 }
 
+# api_me <token> — GET /api/v1/auth/me (thông tin tài khoản + số dư).
+# In body ra stdout, HTTP code ra stderr (dòng cuối), như api_get.
+api_me() {
+    local token="$1" tmp
+    tmp="$(mktemp "$CACHE_DIR/resp.XXXXXX")" || return 1
+    local code
+    code="$(curl -s -m 30 --retry 2 -o "$tmp" -w '%{http_code}' \
+        -H "Authorization: Bearer $token" -H 'Accept: application/json' \
+        "$ME_URL" 2>/dev/null)"
+    cat "$tmp"; echo "HTTP_CODE:$code" >&2
+    rm -f "$tmp"
+}
+
+# show_balance — xem số dư credit hiện có của từng tài khoản.
+show_balance() {
+    local line label token body code username balance quota used
+    if [ -z "$(list_accounts)" ]; then
+        echo "[!] Chưa có tài khoản nào. Chọn mục 3 để thêm token trước."
+        return 1
+    fi
+    while IFS='|' read -r label token _rest; do
+        [ -z "$token" ] && continue
+        body="$(api_me "$token" 2>"$CACHE_DIR/code.tmp")"
+        code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
+        rm -f "$CACHE_DIR/code.tmp"
+        if [ -z "$code" ] || [ "$code" = "000" ]; then
+            printf '[✗] %s: không kết nối được api.xingchiapi.com (mạng/timeout).\n' "$label"
+            continue
+        fi
+        if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+            printf '[✗] %s: token hết hạn hoặc sai (HTTP %s). Đăng nhập lại web rồi thêm token mới.\n' "$label" "$code"
+            continue
+        fi
+        if [ "$code" != "200" ]; then
+            printf '[✗] %s: API trả HTTP %s: %s\n' "$label" "$code" "$(json_get "$body" "message")"
+            continue
+        fi
+        username="$(json_get "$body" "username")"
+        [ -z "$username" ] && username="$(json_get "$body" "name")"
+        [ -z "$username" ] && username="$(json_get "$body" "email")"
+        balance="$(json_get "$body" "balance")"
+        quota="$(json_get "$body" "quota")"
+        used="$(json_get "$body" "used_quota")"
+        if [ -n "$balance" ]; then
+            printf '[✓] %s%s: số dư hiện có: %s' "$label" "$([ -n "$username" ] && printf ' (%s)' "$username")" "$balance"
+            [ -n "$quota" ] && printf ' | hạn mức: %s' "$quota"
+            [ -n "$used" ] && printf ' | đã dùng: %s' "$used"
+            printf '\n'
+            log "[$label] BALANCE balance=$balance quota=$quota used=$used"
+        else
+            printf '[?] %s: server không trả trường balance. JSON nhận được:\n%s\n' "$label" "$body"
+            printf '    Gửi đoạn JSON trên cho Muse để xem tên trường số dư thật.\n'
+            log "[$label] BALANCE_UNKNOWN"
+        fi
+    done <<EOF
+$(list_accounts)
+EOF
+}
+
 # debug_status — in nguyên văn JSON trạng thái của từng tài khoản (không chứa
 # token, chỉ có trạng thái check-in) để gửi cho Muse xem server thật sự trả gì.
 debug_status() {
@@ -187,11 +251,19 @@ debug_status() {
         body="$(api_get "$token" 2>"$CACHE_DIR/code.tmp")"
         code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
         rm -f "$CACHE_DIR/code.tmp"
-        printf '=== %s (HTTP %s) ===\n%s\n' "$label" "$code" "$body"
-        printf 'parsed: enabled=%s claimed_today=%s amount=%s total_count=%s total_amount=%s next_claim_at=%s\n' \
+        printf '=== %s checkin (HTTP %s) ===\n%s\n' "$label" "$code" "$body"
+        printf 'parsed: enabled=%s claimed_today=%s amount=%s total_count=%s total_amount=%s next_claim_at=%s balance=%s\n' \
             "$(json_get "$body" "enabled")" "$(json_get "$body" "claimed_today")" \
             "$(json_get "$body" "amount")" "$(json_get "$body" "total_count")" \
-            "$(json_get "$body" "total_amount")" "$(json_get "$body" "next_claim_at")"
+            "$(json_get "$body" "total_amount")" "$(json_get "$body" "next_claim_at")" \
+            "$(json_get "$body" "balance")"
+        body="$(api_me "$token" 2>"$CACHE_DIR/code.tmp")"
+        code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
+        rm -f "$CACHE_DIR/code.tmp"
+        printf '=== %s auth/me (HTTP %s) ===\n%s\n' "$label" "$code" "$body"
+        printf 'parsed: username=%s balance=%s quota=%s used_quota=%s\n' \
+            "$(json_get "$body" "username")" "$(json_get "$body" "balance")" \
+            "$(json_get "$body" "quota")" "$(json_get "$body" "used_quota")"
     done <<EOF
 $(list_accounts)
 EOF
@@ -285,8 +357,9 @@ show_menu() {
     echo "5. Xem lịch sử claim gần đây"
     echo "6. Bật / tắt tự động claim mỗi ngày"
     echo "7. Cập nhật lên bản mới (tự xóa bản cũ)"
+    echo "8. Xem số dư credit hiện có"
     echo "e. Thoát"
-    printf 'Chọn [1-7, e]: '
+    printf 'Chọn [1-8, e]: '
 }
 
 # update_self — tự cập nhật: tải bản mới về file tạm, kiểm tra (bash -n +
@@ -352,8 +425,9 @@ case "${1:-}" in
     --status)    claim_all 1; exit $? ;;
     --update)    update_self; exit $? ;;
     --debug-status) debug_status; exit $? ;;
+    --balance)   show_balance; exit $? ;;
     --version)   echo "xingchi v$APP_VERSION"; exit 0 ;;
-    --help)      echo "Dùng: xingchi [--claim-all | --status | --update | --debug-status | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
+    --help)      echo "Dùng: xingchi [--claim-all | --status | --update | --debug-status | --balance | --version]"; echo "Không tham số: mở menu."; exit 0 ;;
 esac
 
 while true; do
@@ -367,8 +441,9 @@ while true; do
         5) echo "--- 20 lần claim gần nhất ---"; tail -n 20 "$HISTORY_FILE" 2>/dev/null || echo "(chưa có lịch sử)"; echo "--- log gần nhất ---"; tail -n 10 "$LOG_FILE" 2>/dev/null ;;
         6) toggle_daily_job ;;
         7) update_self ;;
+        8) show_balance ;;
         e|E) echo "Tạm biệt!"; exit 0 ;;
-        *) echo "[!] Chọn 1-7 hoặc e." ;;
+        *) echo "[!] Chọn 1-8 hoặc e." ;;
     esac
     echo
     printf 'Nhấn Enter để quay lại menu... '
