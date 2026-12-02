@@ -7,7 +7,7 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.2.3"
+APP_VERSION="1.2.4"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
@@ -20,9 +20,11 @@ HISTORY_FILE="$CACHE_DIR/history.jsonl"
 BALANCE_CACHE="$CACHE_DIR/balance_cache.txt"
 BALANCE_CACHE_MAX_AGE=300
 # Màu cho khung số dư (chỉ khi in ra terminal thật; ghi log/pipe thì không màu).
+# Dùng $'...' để \033 thành ký tự ESC thật — viết '\033' trong dấu nháy
+# thường chỉ ra 4 ký tự chữ, Termux sẽ in luôn mã ra màn hình (lỗi v1.2.2/1.2.3).
 if [ -t 1 ]; then
-    C_BOLD='\033[1m'; C_GREEN='\033[1;32m'; C_YELLOW='\033[1;33m'
-    C_CYAN='\033[36m'; C_RESET='\033[0m'
+    C_BOLD=$'\033[1m'; C_GREEN=$'\033[1;32m'; C_YELLOW=$'\033[1;33m'
+    C_CYAN=$'\033[36m'; C_RESET=$'\033[0m'
 else
     C_BOLD=''; C_GREEN=''; C_YELLOW=''; C_CYAN=''; C_RESET=''
 fi

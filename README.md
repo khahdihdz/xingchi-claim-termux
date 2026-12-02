@@ -177,6 +177,9 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.2.4** (2026-12-02): sửa khung số dư in ra cả mã màu dạng chữ
+  (`\033[36m`...) trên Termux — mã màu giờ dùng `$'\033...'` để ra ký tự ESC
+  thật nên khung hiện đúng màu, không còn chữ mã lẫn trong khung.
 - **v1.2.3** (2026-12-02): sửa lỗi mục 3 — cập nhật token bằng awk + file tạm
   thay cho lệnh sed viết sai (bản ≤1.2.2 báo lỗi `unknown option to 's'`,
   không lưu được token mới mà vẫn báo thành công nên số dư không hiện);
