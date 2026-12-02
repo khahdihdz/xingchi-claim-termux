@@ -7,7 +7,7 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.2.2"
+APP_VERSION="1.2.3"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
@@ -415,7 +415,7 @@ EOF
 }
 
 add_account() {
-    local label token
+    local label token tmp
     printf 'Tên gợi nhớ cho tài khoản (vd: chinh): '
     read -r label
     [ -z "$label" ] && { echo "[!] Tên trống, hủy."; return 1; }
@@ -431,14 +431,26 @@ add_account() {
             [ "$yn" != "y" ] && [ "$yn" != "Y" ] && { echo "Đã hủy."; return 1; }
             ;;
     esac
-    if grep -q "^${label}|" "$ACCOUNTS_FILE" 2>/dev/null; then
-        sed -i "s|^${label}|.*|${label}|${token}|" "$ACCOUNTS_FILE"
-        echo "[✓] Đã cập nhật token cho '$label'."
+    # Ghi file bằng awk + file tạm, KHÔNG dùng sed: token có thể chứa ký tự
+    # đặc biệt (&, |, /, \) làm lệnh sed viết sai và không lưu được mà vẫn
+    # báo thành công (lỗi gặp ở v1.2.2 trở về trước).
+    if awk -F'|' -v lbl="$label" '$1 == lbl {found=1} END {exit !found}' "$ACCOUNTS_FILE" 2>/dev/null; then
+        tmp="$(mktemp "$CONFIG_DIR/acct.XXXXXX")" || { echo "[!] Không tạo được file tạm."; return 1; }
+        awk -F'|' -v lbl="$label" '$1 != lbl' "$ACCOUNTS_FILE" > "$tmp"
+        printf '%s|%s\n' "$label" "$token" >> "$tmp"
+        mv "$tmp" "$ACCOUNTS_FILE"
+        chmod 600 "$ACCOUNTS_FILE"
+        if awk -F'|' -v lbl="$label" '$1 == lbl {found=1} END {exit !found}' "$ACCOUNTS_FILE" 2>/dev/null; then
+            echo "[✓] Đã cập nhật token cho '$label'."
+        else
+            echo "[!] Lỗi: không lưu được token mới, thử lại."
+            return 1
+        fi
     else
         printf '%s|%s\n' "$label" "$token" >> "$ACCOUNTS_FILE"
+        chmod 600 "$ACCOUNTS_FILE"
         echo "[✓] Đã thêm tài khoản '$label'."
     fi
-    chmod 600 "$ACCOUNTS_FILE"
     log "[system] account added/updated: $label"
 }
 

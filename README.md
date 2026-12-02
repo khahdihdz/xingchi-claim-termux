@@ -167,6 +167,7 @@ xingchi --version
 | `không kết nối được` | Mạng/timeout — kiểm tra mạng rồi chạy lại |
 | `UNCONFIRMED` | Đã POST nhưng GET lại chưa thấy đã nhận — chạy mục 2 kiểm tra lại; nếu vẫn vậy, chạy `xingchi --debug-status` rồi gửi kết quả cho Muse xem server trả gì |
 | `POST 409` | Server báo xung đột — thường là hôm nay đã nhận rồi; script tự GET lại 2 lần để xác nhận, nếu GET vẫn nói chưa nhận thì xem `xingchi --debug-status` |
+| `sed: unknown option to 's'` khi cập nhật token ở mục 3 (bản ≤1.2.2) | Lệnh sửa file của bản cũ viết sai nên token mới không được lưu (dù vẫn báo thành công), token cũ còn lại nên số dư không hiện — cập nhật lên 1.2.3 rồi nhập lại token ở mục 3 |
 
 ## Nguồn tham khảo
 
@@ -176,6 +177,10 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.2.3** (2026-12-02): sửa lỗi mục 3 — cập nhật token bằng awk + file tạm
+  thay cho lệnh sed viết sai (bản ≤1.2.2 báo lỗi `unknown option to 's'`,
+  không lưu được token mới mà vẫn báo thành công nên số dư không hiện);
+  kiểm tra đã lưu rồi mới báo thành công.
 - **v1.2.2** (2026-12-02): số dư to, rõ ràng, dễ đọc — khung viền riêng ở đầu
   menu và cuối mục 8, "SỐ DƯ" đậm vàng, con số đậm xanh lá, định dạng số
   kiểu Việt Nam (`1.250,50`).
