@@ -100,11 +100,18 @@ xingchi --version
 
 ## Xem số dư credit hiện có (mục 8)
 
-- Chạy mục **8** hoặc `xingchi --balance`: script gọi `GET /api/v1/auth/me`
-  bằng cùng panel token (endpoint này trang web dùng để lấy thông tin tài
-  khoản — đã kiểm chứng tồn tại: gọi không token trả HTTP 401
-  `Authorization header is required`), rồi in số dư (`balance`) kèm hạn mức
-  (`quota`) và đã dùng (`used_quota`) nếu server trả.
+- **Số dư hiện ngay ở đầu menu**, dưới dòng tiêu đề, mỗi lần mở menu:
+  `Số dư: khanhsak3r: 1250.50`. Có nhiều tài khoản thì hiện nối tiếp nhau,
+  cách nhau bằng `|`. Số dư được lưu cache 5 phút — trong 5 phút thì menu
+  hiện ngay không cần gọi mạng; quá 5 phút thì tự làm mới (timeout 8 giây
+  mỗi tài khoản, mạng chậm cũng không bắt chờ lâu); lấy lỗi thì vẫn hiện số
+  dư cũ trong cache thay vì trống. Claim xong (mục 1) số dư cũng tự làm mới
+  để lần mở menu sau hiện số mới.
+- Chạy mục **8** hoặc `xingchi --balance` để xem chi tiết: script gọi
+  `GET /api/v1/auth/me` bằng cùng panel token (endpoint này trang web dùng
+  để lấy thông tin tài khoản — đã kiểm chứng tồn tại: gọi không token trả
+  HTTP 401 `Authorization header is required`), rồi in số dư (`balance`)
+  kèm hạn mức (`quota`) và đã dùng (`used_quota`) nếu server trả.
 - Ngoài ra, mục **1** (claim) và mục **2** (xem trạng thái) cũng hiện số dư
   kèm theo nếu server trả trường `balance` trong kết quả check-in.
 - Nếu server không trả trường `balance` (tên trường thực tế chưa xác minh
@@ -160,6 +167,9 @@ xingchi --version
 
 ## Phiên bản
 
+- **v1.2.1** (2026-12-02): số dư hiện ngay ở đầu menu — cache 5 phút, tự làm
+  mới khi hết hạn (timeout 8s), lấy lỗi vẫn hiện số cũ, claim xong tự làm
+  mới số dư.
 - **v1.2.0** (2026-12-02): xem số dư credit — mục 8 / `xingchi --balance`
   (GET `/api/v1/auth/me`, endpoint đã kiểm chứng tồn tại), mục 1/2 cũng hiện
   số dư nếu server trả trong kết quả check-in, `--debug-status` in thêm JSON

@@ -3,7 +3,7 @@
 # Chạy: curl -fsSL <link-raw>/install.sh | bash   (hoặc: bash install.sh)
 # Cài vào $HOME/.local/bin/xingchi, token lưu ở $HOME/.config/xingchi (không đụng tới file đó khi cập nhật).
 set -e
-APP_VERSION="1.2.0"
+APP_VERSION="1.2.1"
 BIN_DIR="$HOME/.local/bin"
 BIN="$BIN_DIR/xingchi"
 SRC_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"

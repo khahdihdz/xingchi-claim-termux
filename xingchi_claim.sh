@@ -7,7 +7,7 @@
 # tại https://xingchiapi.com — KHÔNG phải API key (sk-...) dùng cho /v1/models.
 # Token chỉ lưu trên máy, file 600, không bao giờ in ra log hay màn hình.
 
-APP_VERSION="1.2.0"
+APP_VERSION="1.2.1"
 API_BASE="${XINGCHI_API_BASE:-https://api.xingchiapi.com}"
 REMOTE_BASE="${XINGCHI_REMOTE_BASE:-https://raw.githubusercontent.com/khahdihdz/xingchi-claim-termux/main}"
 CHECKIN_URL="$API_BASE/api/v1/user/checkin"
@@ -17,6 +17,8 @@ ACCOUNTS_FILE="${XINGCHI_ACCOUNTS_FILE:-$CONFIG_DIR/accounts.txt}"
 CACHE_DIR="$HOME/.cache/xingchi"
 LOG_FILE="$CACHE_DIR/claim.log"
 HISTORY_FILE="$CACHE_DIR/history.jsonl"
+BALANCE_CACHE="$CACHE_DIR/balance_cache.txt"
+BALANCE_CACHE_MAX_AGE=300
 JOB_ID=1001
 DAILY_WRAPPER="$HOME/.local/bin/xingchi-daily"
 
@@ -176,6 +178,8 @@ claim_all() {
 $(list_accounts)
 EOF
     echo "--- Xong $n tài khoản. Log: $LOG_FILE"
+    # Claim xong thì làm mới số dư để đầu menu hiện số mới ngay lần sau.
+    refresh_balance_cache >/dev/null 2>&1
     return "$rc"
 }
 
@@ -192,13 +196,76 @@ api_me() {
     rm -f "$tmp"
 }
 
+# api_me_fast <token> — như api_me nhưng timeout ngắn (8s, không retry),
+# dùng để làm mới số dư ở đầu menu mà không bắt người dùng chờ lâu.
+api_me_fast() {
+    local token="$1" tmp
+    tmp="$(mktemp "$CACHE_DIR/resp.XXXXXX")" || return 1
+    local code
+    code="$(curl -s -m 8 -o "$tmp" -w '%{http_code}' \
+        -H "Authorization: Bearer $token" -H 'Accept: application/json' \
+        "$ME_URL" 2>/dev/null)"
+    cat "$tmp"; echo "HTTP_CODE:$code" >&2
+    rm -f "$tmp"
+}
+
+# refresh_balance_cache — lấy số dư mới cho mọi tài khoản, lưu vào cache
+# (mỗi dòng: tên|số dư|thời gian). Tài khoản nào lấy lỗi thì giữ lại số dư
+# cũ trong cache (nếu có) để đầu menu vẫn hiện số thay vì trống.
+refresh_balance_cache() {
+    local line label token body code balance old tmp_cache now
+    [ -z "$(list_accounts)" ] && return 0
+    tmp_cache="$(mktemp "$CACHE_DIR/bal.XXXXXX")" || return 1
+    now="$(date +%s)"
+    while IFS='|' read -r label token _rest; do
+        [ -z "$token" ] && continue
+        body="$(api_me_fast "$token" 2>"$CACHE_DIR/code.tmp")"
+        code="$(grep -o 'HTTP_CODE:[0-9]*' "$CACHE_DIR/code.tmp" | cut -d: -f2)"
+        rm -f "$CACHE_DIR/code.tmp"
+        balance=""
+        [ "$code" = "200" ] && balance="$(json_get "$body" "balance")"
+        if [ -n "$balance" ]; then
+            printf '%s|%s|%s\n' "$label" "$balance" "$now" >> "$tmp_cache"
+        else
+            old="$(grep "^${label}|" "$BALANCE_CACHE" 2>/dev/null | tail -n1)"
+            [ -n "$old" ] && printf '%s\n' "$old" >> "$tmp_cache"
+        fi
+    done <<EOF
+$(list_accounts)
+EOF
+    mv "$tmp_cache" "$BALANCE_CACHE"
+}
+
+# balance_header_line — dòng số dư hiện ở đầu menu. Cache còn mới
+# (dưới 5 phút) thì dùng luôn, không gọi mạng; cache cũ hoặc chưa có thì
+# làm mới trước. Không có tài khoản hoặc lấy lỗi thì trả chuỗi trống.
+balance_header_line() {
+    local mtime now age line label balance out=""
+    if [ -f "$BALANCE_CACHE" ]; then
+        mtime="$(stat -c %Y "$BALANCE_CACHE" 2>/dev/null || echo 0)"
+        now="$(date +%s)"
+        age=$((now - mtime))
+        [ "$age" -ge "$BALANCE_CACHE_MAX_AGE" ] && refresh_balance_cache
+    else
+        refresh_balance_cache
+    fi
+    while IFS='|' read -r label balance _rest; do
+        [ -z "$balance" ] && continue
+        [ -n "$out" ] && out="$out | "
+        out="$out$label: $balance"
+    done < "$BALANCE_CACHE" 2>/dev/null
+    printf '%s' "$out"
+}
+
 # show_balance — xem số dư credit hiện có của từng tài khoản.
 show_balance() {
-    local line label token body code username balance quota used
+    local line label token body code username balance quota used tmp_cache now
     if [ -z "$(list_accounts)" ]; then
         echo "[!] Chưa có tài khoản nào. Chọn mục 3 để thêm token trước."
         return 1
     fi
+    tmp_cache="$(mktemp "$CACHE_DIR/bal.XXXXXX")" || tmp_cache=""
+    now="$(date +%s)"
     while IFS='|' read -r label token _rest; do
         [ -z "$token" ] && continue
         body="$(api_me "$token" 2>"$CACHE_DIR/code.tmp")"
@@ -228,6 +295,7 @@ show_balance() {
             [ -n "$used" ] && printf ' | đã dùng: %s' "$used"
             printf '\n'
             log "[$label] BALANCE balance=$balance quota=$quota used=$used"
+            [ -n "$tmp_cache" ] && printf '%s|%s|%s\n' "$label" "$balance" "$now" >> "$tmp_cache"
         else
             printf '[?] %s: server không trả trường balance. JSON nhận được:\n%s\n' "$label" "$body"
             printf '    Gửi đoạn JSON trên cho Muse để xem tên trường số dư thật.\n'
@@ -236,6 +304,11 @@ show_balance() {
     done <<EOF
 $(list_accounts)
 EOF
+    # Lưu số dư vừa lấy được vào cache để đầu menu hiện ngay lần sau.
+    if [ -n "$tmp_cache" ]; then
+        [ -s "$tmp_cache" ] && mv "$tmp_cache" "$BALANCE_CACHE"
+        rm -f "$tmp_cache"
+    fi
 }
 
 # debug_status — in nguyên văn JSON trạng thái của từng tài khoản (không chứa
@@ -350,6 +423,13 @@ show_menu() {
     clear
     echo "===== Xingchi Daily Claim v$APP_VERSION ====="
     echo "API: api.xingchiapi.com  |  Tài khoản: $(list_accounts | wc -l)  |  Job ngày: $([ -f "$CONFIG_DIR/daily_job_on" ] && echo BẬT || echo TẮT)"
+    local bal
+    bal="$(balance_header_line)"
+    if [ -n "$bal" ]; then
+        echo "Số dư: $bal"
+    else
+        echo "Số dư: (chưa lấy được — chọn mục 8 để xem)"
+    fi
     echo "1. Claim ngay (tất cả tài khoản)"
     echo "2. Chỉ xem trạng thái (không claim)"
     echo "3. Thêm / cập nhật tài khoản (token)"
